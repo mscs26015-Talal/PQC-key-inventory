@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PQC Key Inventory</title>
+<meta name="description" content="Paste or upload a public key to see whether it is RSA, ECC, or post-quantum. Runs entirely in your browser.">
+<style>
+:root{--bg:#0b1626;--panel:#13233d;--ink:#eef3fb;--muted:#9fb3d1;--accent:#3ddc97;--warn:#ffb547;--blue:#6aa8ff;--line:rgba(255,255,255,.12)}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 20% 0%,#15294a,var(--bg) 60%);color:var(--ink);font-family:"Segoe UI",system-ui,-apple-system,Helvetica,Arial,sans-serif;min-height:100vh}
+header,main,footer{max-width:960px;margin:0 auto;padding:0 20px}
+header{padding-top:36px}
+h1{font-size:clamp(1.8rem,4vw,2.6rem);margin:0 0 .3em;line-height:1.15}
+.sub{color:var(--muted);margin:0 0 24px;line-height:1.5;max-width:70ch}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px 22px;margin-bottom:18px}
+.panel h2{font-size:1.05rem;margin:0 0 12px;color:var(--accent);letter-spacing:.02em}
+textarea{width:100%;min-height:150px;background:#07111f;color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px;font-family:Consolas,"Courier New",monospace;font-size:.85rem;resize:vertical}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+button,.filebtn{background:rgba(255,255,255,.08);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 14px;font-size:.92rem;cursor:pointer}
+button:hover,.filebtn:hover{background:rgba(255,255,255,.16)}
+button.primary{background:var(--accent);color:#06241a;border-color:var(--accent);font-weight:700}
+input[type=file]{display:none}
+.hint{color:var(--muted);font-size:.85rem}
+.dropzone{border:2px dashed rgba(255,255,255,.2);border-radius:14px;padding:18px;text-align:center;color:var(--muted);transition:.2s}
+.dropzone.over{border-color:var(--accent);background:rgba(61,220,151,.07);color:var(--ink)}
+#result{display:none}
+.verdict{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.badge{font-size:1.5rem;font-weight:800;padding:8px 16px;border-radius:12px;letter-spacing:.02em}
+.badge.PQC{background:rgba(61,220,151,.15);color:var(--accent);border:1px solid rgba(61,220,151,.5)}
+.badge.RSA,.badge.ECC{background:rgba(255,181,71,.13);color:var(--warn);border:1px solid rgba(255,181,71,.5)}
+.conf{color:var(--muted)}
+.action{margin-top:12px;font-size:1.02rem;line-height:1.5}
+table{width:100%;border-collapse:collapse;margin-top:14px;font-size:.92rem}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600}
+td.num{font-variant-numeric:tabular-nums;text-align:right}
+.err{color:var(--warn);margin-top:12px;display:none}
+.examples{display:flex;gap:8px;flex-wrap:wrap}
+.examples button{font-size:.85rem;padding:6px 10px}
+.rules code{background:#07111f;padding:2px 6px;border-radius:6px;font-size:.88rem}
+ul{line-height:1.6;padding-left:20px;margin:0}
+footer{padding:12px 20px 40px;color:var(--muted);font-size:.85rem;line-height:1.6}
+a{color:var(--blue)}
+</style>
+</head>
+<body>
+<header>
+  <h1>PQC Key Inventory</h1>
+  <p class="sub">Paste a public key, or upload a PEM or DER file. The tool tells you whether it is an RSA, ECC, or post-quantum key, so you can build a migration list. Everything runs in your browser: your key is never uploaded.</p>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>1. Provide a key</h2>
+    <textarea id="pem" spellcheck="false" placeholder="-----BEGIN PUBLIC KEY-----&#10;...&#10;-----END PUBLIC KEY-----"></textarea>
+    <div class="dropzone" id="drop" style="margin-top:12px">
+      Drop a key file here, or <label class="filebtn" for="file">choose a file</label>
+      <input type="file" id="file" accept=".pem,.der,.crt,.cer,.key,.pub,.txt">
+    </div>
+    <div class="row">
+      <button class="primary" id="classify">Classify key</button>
+      <button id="clear">Clear</button>
+      <span class="hint">Or try an example:</span>
+      <div class="examples" id="examples"></div>
+    </div>
+    <div class="err" id="err"></div>
+  </section>
+
+  <section class="panel" id="result">
+    <h2>2. Result</h2>
+    <div class="verdict">
+      <span class="badge" id="family"></span>
+      <span class="conf" id="conf"></span>
+    </div>
+    <p class="action" id="action"></p>
+    <table>
+      <thead><tr><th>Structural feature</th><th style="text-align:right">Value</th><th>What it measures</th></tr></thead>
+      <tbody id="feats"></tbody>
+    </table>
+  </section>
+
+  <section class="panel rules">
+    <h2>How it works</h2>
+    <ul>
+      <li>The tool reads the structure of the public-key file: lengths of the algorithm name, its parameters, the key itself, and the whole file. It never reads the algorithm name as an input.</li>
+      <li>A small decision tree, trained on 1,100 keys, maps these lengths to a family. Its rules are shown in <code>tree_rules.js</code>.</li>
+      <li>In the trained model, the total length alone separates the three families. That makes the rule easy to check by hand, but it is a limited test. Real certificates, with more varied wrappers, are the next step.</li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  Research tool for post-quantum migration planning. A label here is a structural guess, not a security audit.
+  Source code and retraining steps are in the project README.
+</footer>
+
+<script src="examples.js"></script>
+<script src="tree_rules.js"></script>
+<script src="classifier.js"></script>
+<script>
+(function(){
+  var FEAT_INFO = {
+    total_len: "Whole public-key file, in bytes",
+    oid_len: "Length of the algorithm name field",
+    params_len: "Length of the parameters, such as a curve name",
+    bitstring_len: "Length of the key material itself"
+  };
+  var $ = function(id){ return document.getElementById(id); };
+
+  function fmt(n){ return Number(n).toLocaleString("en-US"); }
+
+  function show(res){
+    $("family").textContent = res.family;
+    $("family").className = "badge " + res.family;
+    $("conf").textContent = "Confidence " + (res.confidence * 100).toFixed(2) + "%";
+    $("action").textContent = res.action;
+    var rows = "";
+    Object.keys(FEAT_INFO).forEach(function(k){
+      rows += "<tr><td>" + k + "</td><td class='num'>" + fmt(res.features[k]) +
+              " bytes</td><td>" + FEAT_INFO[k] + "</td></tr>";
+    });
+    $("feats").innerHTML = rows;
+    $("result").style.display = "block";
+  }
+
+  function fail(msg){
+    $("err").textContent = msg;
+    $("err").style.display = "block";
+    $("result").style.display = "none";
+  }
+
+  function run(input){
+    $("err").style.display = "none";
+    try { show(KeyClassifier.classifyKey(input)); }
+    catch (e) { fail(e.message); }
+  }
+
+  $("classify").onclick = function(){
+    var text = $("pem").value.trim();
+    if (!text) { fail("Paste a PEM key or choose a file first."); return; }
+    run(text);
+  };
+  $("clear").onclick = function(){
+    $("pem").value = ""; $("result").style.display = "none"; $("err").style.display = "none";
+  };
+
+  function readFile(file){
+    var reader = new FileReader();
+    reader.onload = function(){
+      var bytes = new Uint8Array(reader.result);
+      var asText = "";
+      var isText = true;
+      for (var i = 0; i < Math.min(bytes.length, 200); i++) {
+        if (bytes[i] === 0) { isText = false; break; }
+      }
+      if (isText) {
+        asText = new TextDecoder("utf-8").decode(bytes);
+        if (asText.indexOf("-----BEGIN") !== -1) $("pem").value = asText;
+      }
+      run(bytes);
+    };
+    reader.readAsArrayBuffer(file);
+  }
+  $("file").onchange = function(e){ if (e.target.files[0]) readFile(e.target.files[0]); };
+
+  var drop = $("drop");
+  ["dragenter","dragover"].forEach(function(ev){
+    drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.add("over"); });
+  });
+  ["dragleave","drop"].forEach(function(ev){
+    drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.remove("over"); });
+  });
+  drop.addEventListener("drop", function(e){
+    var f = e.dataTransfer.files[0];
+    if (f) readFile(f);
+  });
+
+  var ex = $("examples");
+  Object.keys(EXAMPLE_KEYS).forEach(function(name){
+    var b = document.createElement("button");
+    b.textContent = name;
+    b.onclick = function(){ $("pem").value = EXAMPLE_KEYS[name]; run(EXAMPLE_KEYS[name]); };
+    ex.appendChild(b);
+  });
+})();
+</script>
+</body>
+</html>
